@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Print List</title>
+<link rel="stylesheet" href="css/style.css" />
+<style>
+  body { background: #fff; }
+  .doc { max-width: 980px; margin: 30px auto; padding: 40px; background: #fff; }
+  .doc-head { display:flex; align-items:center; gap:16px; border-bottom: 3px solid var(--color-accent); padding-bottom:18px; margin-bottom: 18px; }
+  .doc-head .logo-box { width:52px; height:52px; border-radius:10px; overflow:hidden; background:var(--color-bg); display:flex; align-items:center; justify-content:center; }
+  .doc-head .logo-box img { width:100%; height:100%; object-fit:cover; }
+  .doc-head h1 { font-size: 18px; margin-bottom: 2px; }
+  .doc-head p { font-size: 11px; margin: 0; }
+  .doc-title { margin: 6px 0 18px; }
+  .doc-title h2 { font-size: 16px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--color-primary); }
+  .doc-title .meta { font-family: var(--font-mono); font-size: 11.5px; color: var(--color-muted); }
+  table.print-table { width:100%; border-collapse: collapse; font-size: 11.5px; }
+  table.print-table th { text-align:left; background: var(--color-bg); padding: 7px 8px; border: 1px solid var(--color-border); font-family: var(--font-mono); text-transform: uppercase; font-size: 9.5px; letter-spacing: 0.04em; color: var(--color-muted); }
+  table.print-table td { padding: 6px 8px; border: 1px solid var(--color-border); vertical-align: top; }
+  .photo-cell img { width:26px; height:26px; border-radius:50%; object-fit:cover; }
+  .print-actions { max-width: 980px; margin: 16px auto 0; display:flex; justify-content:flex-end; gap:10px; }
+  @media print { .print-actions { display:none; } body { margin:0; } .doc { margin:0; max-width:100%; padding:16px 24px; } table.print-table { font-size: 10px; } }
+</style>
+</head>
+<body>
+
+<div class="print-actions no-print">
+  <button class="btn btn-outline" onclick="window.close()">Close</button>
+  <button class="btn btn-primary" onclick="window.print()">🖨 Print</button>
+</div>
+
+<div class="doc" id="docRoot">Loading…</div>
+
+<script src="js/crypto.js"></script>
+<script src="js/db.js"></script>
+<script src="js/auth.js"></script>
+<script src="js/ui.js"></script>
+<script>
+  (function () {
+    if (!Auth.requireLogin()) return;
+    UI.applyTheme();
+
+    const params = new URLSearchParams(window.location.search);
+    const type = params.get("type") || "applications";
+    const settings = DB.getSettings();
+    const root = document.getElementById("docRoot");
+
+    const TITLES = {
+      applications: "Loan Applications",
+      clients: "Client Directory",
+      collateral: "Collateral Agreements",
+      users: "System Users",
+      audit: "Login & Audit Log",
+      payments: "Payment History",
+      payroll: "Payroll",
+      budget: "Budget Ledger",
+    };
+
+    function head(rows) { return "<tr>" + rows.map(r => `<th>${r}</th>`).join("") + "</tr>"; }
+
+    function buildApplications() {
+      const loans = [...DB.all("loans")].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+      const th = head(["Reference", "Client", "Type", "Amount", "Total", "Status", "Entered By", "Date"]);
+      const rows = loans.map((l) => {
+        const c = DB.getById("clients", l.clientId);
+        return `<tr>
+          <td>${l.refCode}</td>
+          <td>${UI.escapeHtml(c?.fullName) || "—"}</td>
+          <td>${l.applicantType === "business" ? "Business" : "Salary Employee"}</td>
+          <td>${UI.money(l.amountRequested)}</td>
+          <td>${UI.money(l.totalToPay)}</td>
+          <td>${l.status}</td>
+          <td>${UI.escapeHtml(l.createdByName)}</td>
+          <td>${UI.dateFmt(l.createdAt)}</td>
+        </tr>`;
+      }).join("");
+      return { th, rows, count: loans.length };
+    }
+
+    function buildClients() {
+      const clients = [...DB.all("clients")].sort((a, b) => a.fullName.localeCompare(b.fullName));
+      const th = head(["", "Name", "Gender", "Phone", "ID Type / No.", "Address"]);
+      const rows = clients.map((c) => `<tr>
+          <td class="photo-cell">${c.photo ? `<img src="${c.photo}"/>` : ""}</td>
+          <td>${UI.escapeHtml(c.fullName)}</td>
+          <td>${UI.escapeHtml(c.gender) || "—"}</td>
+          <td>${UI.escapeHtml(c.phone) || "—"}</td>
+          <td>${UI.escapeHtml(c.idType) || "—"} ${UI.escapeHtml(c.idNumber) || ""}</td>
+          <td>${UI.escapeHtml(c.address) || "—"}</td>
+        </tr>`).join("");
+      return { th, rows, count: clients.length };
+    }
+
+    function buildCollateral() {
+      const rows2 = [...DB.all("collateral")].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+      const th = head(["Reference", "Loan", "Client", "Type", "Description", "Value", "Date"]);
+      const rows = rows2.map((c) => {
+        const loan = DB.getById("loans", c.loanId);
+        const client = loan ? DB.getById("clients", loan.clientId) : null;
+        return `<tr>
+          <td>${c.refCode}</td>
+          <td>${loan?.refCode || "—"}</td>
+          <td>${UI.escapeHtml(client?.fullName) || "—"}</td>
+          <td>${UI.escapeHtml(c.collateralType)}</td>
+          <td>${UI.escapeHtml(c.description) || "—"}</td>
+          <td>${UI.money(c.estimatedValue)}</td>
+          <td>${UI.dateFmt(c.createdAt)}</td>
+        </tr>`;
+      }).join("");
+      return { th, rows, count: rows2.length };
+    }
+
+    function buildUsers() {
+      const users = [...DB.all("users")].sort((a, b) => a.username.localeCompare(b.username));
+      const th = head(["", "Username", "Full Name", "Role", "Status", "Last Login"]);
+      const rows = users.map((u) => `<tr>
+          <td class="photo-cell">${u.photo ? `<img src="${u.photo}"/>` : ""}</td>
+          <td>${UI.escapeHtml(u.username)}</td>
+          <td>${UI.escapeHtml(u.fullName)}</td>
+          <td>${UI.escapeHtml(u.role)}</td>
+          <td>${u.status}</td>
+          <td>${UI.dateTimeFmt(u.lastLogin)}</td>
+        </tr>`).join("");
+      return { th, rows, count: users.length };
+    }
+
+    function buildAudit() {
+      const rows2 = [...DB.all("audit")].sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp)).slice(0, 500);
+      const th = head(["Timestamp", "User", "Action", "Details", "Result"]);
+      const rows = rows2.map((e) => `<tr>
+          <td>${UI.dateTimeFmt(e.timestamp)}</td>
+          <td>${UI.escapeHtml(e.username)}</td>
+          <td>${UI.escapeHtml(e.action)}</td>
+          <td>${UI.escapeHtml(e.details)}</td>
+          <td>${e.success ? "Success" : "Failed"}</td>
+        </tr>`).join("");
+      return { th, rows, count: rows2.length };
+    }
+
+    function buildPayments() {
+      const rows2 = [...DB.all("payments")].sort((a, b) => new Date(b.paymentDate) - new Date(a.paymentDate));
+      const th = head(["Receipt", "Loan", "Client", "Amount", "Method", "Date", "Recorded By"]);
+      const rows = rows2.map((p) => {
+        const loan = DB.getById("loans", p.loanId);
+        const client = loan ? DB.getById("clients", loan.clientId) : null;
+        return `<tr>
+          <td>${p.refCode}</td>
+          <td>${loan?.refCode || "—"}</td>
+          <td>${UI.escapeHtml(client?.fullName) || "—"}</td>
+          <td>${UI.money(p.amount)}</td>
+          <td>${UI.escapeHtml(p.method)}</td>
+          <td>${UI.dateFmt(p.paymentDate)}</td>
+          <td>${UI.escapeHtml(p.recordedByName)}</td>
+        </tr>`;
+      }).join("");
+      return { th, rows, count: rows2.length };
+    }
+
+    const BUILDERS = {
+      applications: buildApplications,
+      clients: buildClients,
+      collateral: buildCollateral,
+      users: buildUsers,
+      audit: buildAudit,
+      payments: buildPayments,
+      payroll: buildPayroll,
+      budget: buildBudget,
+    };
+
+    function buildPayroll() {
+      const rows2 = [...DB.all("payroll")].sort((a, b) => new Date(b.payDate) - new Date(a.payDate));
+      const th = head(["Employee", "Position", "Pay Period", "Amount", "Status", "Pay Date"]);
+      const rows = rows2.map((p) => `<tr>
+          <td>${UI.escapeHtml(p.employeeName)}</td>
+          <td>${UI.escapeHtml(p.position) || "—"}</td>
+          <td>${UI.escapeHtml(p.payPeriod) || "—"}</td>
+          <td>${UI.money(p.amount)}</td>
+          <td>${p.status}</td>
+          <td>${UI.dateFmt(p.payDate)}</td>
+        </tr>`).join("");
+      return { th, rows, count: rows2.length };
+    }
+
+    function buildBudget() {
+      const rows2 = [...DB.all("budget")].sort((a, b) => new Date(b.date) - new Date(a.date));
+      const th = head(["Type", "Category", "Description", "Amount", "Date", "Recorded By"]);
+      const rows = rows2.map((e) => `<tr>
+          <td>${e.type}</td>
+          <td>${UI.escapeHtml(e.category)}</td>
+          <td>${UI.escapeHtml(e.description) || "—"}</td>
+          <td>${UI.money(e.amount)}</td>
+          <td>${UI.dateFmt(e.date)}</td>
+          <td>${UI.escapeHtml(e.recordedByName)}</td>
+        </tr>`).join("");
+      return { th, rows, count: rows2.length };
+    }
+
+    const builder = BUILDERS[type] || buildApplications;
+    const { th, rows, count } = builder();
+
+    root.innerHTML = `
+      <div class="doc-head">
+        <div class="logo-box" data-company-logo></div>
+        <div>
+          <h1 data-company-name>${UI.escapeHtml(settings.companyName)}</h1>
+          <p data-company-address>${UI.escapeHtml(settings.address)}</p>
+          <p data-company-contact>${UI.escapeHtml(settings.phones)} · ${UI.escapeHtml(settings.email)}</p>
+        </div>
+      </div>
+      <div class="doc-title">
+        <h2>${TITLES[type] || "Records"}</h2>
+        <div class="meta">${count} record${count === 1 ? "" : "s"} · Printed ${UI.dateTimeFmt(new Date().toISOString())}</div>
+      </div>
+      ${count ? `
+        <table class="print-table">
+          <thead>${th}</thead>
+          <tbody>${rows}</tbody>
+        </table>
+      ` : `<p style="color:var(--color-muted); font-size:13px;">No records to display.</p>`}
+    `;
+    UI.applyTheme();
+  })();
+</script>
+</body>
+</html>

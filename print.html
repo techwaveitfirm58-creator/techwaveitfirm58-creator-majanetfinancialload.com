@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Print Application</title>
+<link rel="stylesheet" href="css/style.css" />
+<style>
+  body { background: #fff; }
+  .doc { max-width: 760px; margin: 30px auto; padding: 40px; background: #fff; }
+  .doc-head { display:flex; align-items:center; gap:16px; border-bottom: 3px solid var(--color-accent); padding-bottom:18px; margin-bottom: 22px; }
+  .applicant-photo { width:76px; height:76px; border-radius:8px; object-fit:cover; border:1px solid var(--color-border); float:right; margin-left:14px; }
+  .doc-head .logo-box { width:56px; height:56px; border-radius:10px; overflow:hidden; background:var(--color-bg); display:flex; align-items:center; justify-content:center; }
+  .doc-head .logo-box img { width:100%; height:100%; object-fit:cover; }
+  .doc-head h1 { font-size: 19px; margin-bottom: 2px; }
+  .doc-head p { font-size: 11.5px; margin: 0; }
+  .doc-title { text-align:center; margin: 18px 0 24px; }
+  .doc-title h2 { font-size: 16px; text-transform: uppercase; letter-spacing: 0.08em; }
+  .doc-title .ref { font-family: var(--font-mono); font-size: 12px; color: var(--color-muted); }
+  .doc-section { margin-bottom: 20px; }
+  .doc-section h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--color-primary); border-bottom: 1px solid var(--color-border); padding-bottom: 6px; margin-bottom: 10px; }
+  .doc-grid { display:grid; grid-template-columns: 1fr 1fr; gap: 8px 24px; font-size: 13px; }
+  .doc-grid .k { color: var(--color-muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .doc-grid .v { color: var(--color-ink); margin-bottom: 6px; }
+  .sig-row { display:grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-top: 50px; }
+  .sig-line { border-top: 1px solid var(--color-ink); padding-top: 6px; font-size: 11.5px; color: var(--color-muted); }
+  .print-actions { max-width: 760px; margin: 16px auto 0; display:flex; justify-content:flex-end; gap:10px; }
+  @media print { .print-actions { display:none; } body { margin:0; } .doc { margin:0; max-width:100%; } }
+</style>
+</head>
+<body>
+
+<div class="print-actions no-print">
+  <button class="btn btn-outline" onclick="window.close()">Close</button>
+  <button class="btn btn-primary" onclick="window.print()">🖨 Print</button>
+</div>
+
+<div class="doc" id="docRoot">Loading…</div>
+
+<script src="js/crypto.js"></script>
+<script src="js/db.js"></script>
+<script src="js/auth.js"></script>
+<script src="js/ui.js"></script>
+<script>
+  (function () {
+    if (!Auth.requireLogin()) return;
+    UI.applyTheme();
+    const params = new URLSearchParams(window.location.search);
+    const id = parseInt(params.get("id"), 10);
+    const loan = DB.getById("loans", id);
+    const root = document.getElementById("docRoot");
+
+    if (!loan) {
+      root.innerHTML = "<p>Application not found.</p>";
+      return;
+    }
+
+    const client = DB.getById("clients", loan.clientId);
+    const collateral = DB.all("collateral").find((c) => c.loanId === id);
+    const settings = DB.getSettings();
+    const payments = DB.all("payments").filter((p) => p.loanId === id).sort((a, b) => new Date(a.paymentDate) - new Date(b.paymentDate));
+    const totalPaid = payments.reduce((s, p) => s + Number(p.amount || 0), 0);
+    const balance = Math.max(0, Number(loan.totalToPay || loan.amountRequested || 0) - totalPaid);
+
+    const typeSection = loan.applicantType === "business" ? `
+      <div class="doc-section">
+        <h3>Business Details</h3>
+        <div class="doc-grid">
+          <div><div class="k">Business Name</div><div class="v">${UI.escapeHtml(loan.businessName) || "—"}</div></div>
+          <div><div class="k">Nature of Applicant</div><div class="v">${UI.escapeHtml(loan.businessNature) || "—"}</div></div>
+          <div><div class="k">Business Address</div><div class="v">${UI.escapeHtml(loan.businessAddress) || "—"}</div></div>
+          <div><div class="k">Average Monthly Income</div><div class="v">${UI.money(loan.avgMonthlyIncome)}</div></div>
+        </div>
+      </div>` : `
+      <div class="doc-section">
+        <h3>Salary Employment Details</h3>
+        <div class="doc-grid">
+          <div><div class="k">Company / Organization</div><div class="v">${UI.escapeHtml(loan.companyName) || "—"}</div></div>
+          <div><div class="k">Job Title / Position</div><div class="v">${UI.escapeHtml(loan.jobTitle) || "—"}</div></div>
+          <div><div class="k">Work Address</div><div class="v">${UI.escapeHtml(loan.workAddress) || "—"}</div></div>
+          <div><div class="k">Employment Start Date</div><div class="v">${UI.dateFmt(loan.employmentStart)}</div></div>
+          <div><div class="k">Salary Payment Method</div><div class="v">${UI.escapeHtml(loan.salaryMethod) || "—"}</div></div>
+          <div><div class="k">Monthly Salary</div><div class="v">${UI.money(loan.monthlySalary)}</div></div>
+        </div>
+      </div>`;
+
+    const collateralSection = collateral ? `
+      <div class="doc-section">
+        <h3>Collateral</h3>
+        <div class="doc-grid">
+          <div><div class="k">Type</div><div class="v">${UI.escapeHtml(collateral.collateralType)}</div></div>
+          <div><div class="k">Estimated Value</div><div class="v">${UI.money(collateral.estimatedValue)}</div></div>
+          <div><div class="k">Vehicle Make</div><div class="v">${UI.escapeHtml(collateral.vehicleMake) || "—"}</div></div>
+          <div><div class="k">Vehicle Serial No.</div><div class="v">${UI.escapeHtml(collateral.vehicleSerial) || "—"}</div></div>
+        </div>
+        <div class="doc-grid" style="grid-template-columns:1fr;">
+          <div><div class="k">Description</div><div class="v">${UI.escapeHtml(collateral.description) || "—"}</div></div>
+        </div>
+      </div>` : "";
+
+    root.innerHTML = `
+      <div class="doc-head">
+        <div class="logo-box" data-company-logo></div>
+        <div>
+          <h1 data-company-name>${UI.escapeHtml(settings.companyName)}</h1>
+          <p data-company-address>${UI.escapeHtml(settings.address)}</p>
+          <p data-company-contact>${UI.escapeHtml(settings.phones)} · ${UI.escapeHtml(settings.email)}</p>
+        </div>
+      </div>
+
+      <div class="doc-title">
+        <h2>Loan Application Form — ${loan.applicantType === "business" ? "Business" : "Salary Employee"}</h2>
+        <div class="ref">${loan.refCode} · Status: ${loan.status} · Printed ${UI.dateTimeFmt(new Date().toISOString())}</div>
+      </div>
+
+      <div class="doc-section">
+        <h3>Applicant's Personal Information</h3>
+        ${client?.photo ? `<img class="applicant-photo" src="${client.photo}" alt="Applicant photo" />` : ""}
+        <div class="doc-grid">
+          <div><div class="k">Full Name of Borrower</div><div class="v">${UI.escapeHtml(client?.fullName) || "—"}</div></div>
+          <div><div class="k">Gender</div><div class="v">${UI.escapeHtml(client?.gender) || "—"}</div></div>
+          <div><div class="k">Date of Birth</div><div class="v">${UI.dateFmt(client?.dob)}</div></div>
+          <div><div class="k">Marital Status</div><div class="v">${UI.escapeHtml(client?.maritalStatus) || "—"}</div></div>
+          <div><div class="k">ID Type / Number</div><div class="v">${UI.escapeHtml(client?.idType) || "—"} ${UI.escapeHtml(client?.idNumber) || ""}</div></div>
+          <div><div class="k">Phone Number</div><div class="v">${UI.escapeHtml(client?.phone) || "—"}</div></div>
+          <div style="grid-column: 1 / -1;"><div class="k">Residential Address</div><div class="v">${UI.escapeHtml(client?.address) || "—"}</div></div>
+        </div>
+      </div>
+
+      ${typeSection}
+
+      <div class="doc-section">
+        <h3>Loan Details</h3>
+        <div class="doc-grid">
+          <div style="grid-column: 1 / -1;"><div class="k">Description / Purpose</div><div class="v">${UI.escapeHtml(loan.loanDescription) || "—"}</div></div>
+          <div><div class="k">Amount Requested / Received</div><div class="v">${UI.money(loan.amountRequested)}</div></div>
+          <div><div class="k">Loan Interest</div><div class="v">${loan.interestPercent}%</div></div>
+          <div><div class="k">Bank Processing Fee</div><div class="v">${UI.money(loan.processingFee)}</div></div>
+          <div><div class="k">Total Amount to be Paid</div><div class="v">${UI.money(loan.totalToPay)}</div></div>
+          <div><div class="k">Repayment Period</div><div class="v">${UI.escapeHtml(loan.repaymentPeriod) || "—"}</div></div>
+          <div><div class="k">Payment Begins On</div><div class="v">${UI.dateFmt(loan.paymentStart)}</div></div>
+        </div>
+      </div>
+
+      <div class="doc-section">
+        <h3>Guarantor</h3>
+        <div class="doc-grid">
+          <div><div class="k">Full Name</div><div class="v">${UI.escapeHtml(loan.guarantorName) || "—"}</div></div>
+          <div><div class="k">Phone</div><div class="v">${UI.escapeHtml(loan.guarantorPhone) || "—"}</div></div>
+          <div style="grid-column: 1 / -1;"><div class="k">Address</div><div class="v">${UI.escapeHtml(loan.guarantorAddress) || "—"}</div></div>
+        </div>
+      </div>
+
+      ${collateralSection}
+
+      ${loan.comment ? `<div class="doc-section"><h3>Notes</h3><p style="font-size:13px; color:var(--color-ink);">${UI.escapeHtml(loan.comment)}</p></div>` : ""}
+
+      <div class="doc-section">
+        <h3>Payment History</h3>
+        ${payments.length ? `
+          <table style="width:100%; border-collapse:collapse; font-size:12px; margin-bottom:8px;">
+            <thead>
+              <tr style="border-bottom:1px solid var(--color-border);">
+                <th style="text-align:left; padding:4px;">Receipt</th>
+                <th style="text-align:left; padding:4px;">Date</th>
+                <th style="text-align:left; padding:4px;">Method</th>
+                <th style="text-align:right; padding:4px;">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${payments.map((p) => `
+                <tr style="border-bottom:1px solid var(--color-border);">
+                  <td style="padding:4px;">${p.refCode}</td>
+                  <td style="padding:4px;">${UI.dateFmt(p.paymentDate)}</td>
+                  <td style="padding:4px;">${UI.escapeHtml(p.method)}</td>
+                  <td style="padding:4px; text-align:right;">${UI.money(p.amount)}</td>
+                </tr>`).join("")}
+            </tbody>
+          </table>
+        ` : `<p style="font-size:12.5px; color:var(--color-muted);">No payments recorded yet.</p>`}
+        <div class="doc-grid">
+          <div><div class="k">Total Paid</div><div class="v">${UI.money(totalPaid)}</div></div>
+          <div><div class="k">Balance Remaining</div><div class="v">${UI.money(balance)}</div></div>
+        </div>
+      </div>
+
+      <div class="sig-row">
+        <div class="sig-line">Applicant Signature</div>
+        <div class="sig-line">MJFLBC Management — Approved By</div>
+      </div>
+    `;
+  })();
+</script>
+</body>
+</html>
